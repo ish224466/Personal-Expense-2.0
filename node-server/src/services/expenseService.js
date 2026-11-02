@@ -46,7 +46,18 @@ function cleanTrip(input) {
   if (input.endDate < input.startDate) throw new Error("Trip end date cannot be before its start date");
   const budget = input.budget === "" || input.budget == null ? null : Number(input.budget);
   if (budget !== null && (!Number.isFinite(budget) || budget < 0)) throw new Error("Trip budget must be zero or more");
-  return { name, destination: String(input.destination || "").trim().slice(0, 120), startDate: input.startDate, endDate: input.endDate, budget, notes: String(input.notes || "").trim().slice(0, 500) };
+  let photo = null;
+  if (input.photo) {
+    if (!/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.photo)) {
+      throw new Error("Trip photo must be a JPEG, PNG, WebP, or GIF image");
+    }
+    const encoded = input.photo.slice(input.photo.indexOf(",") + 1);
+    if (Buffer.byteLength(encoded, "base64") > 2 * 1024 * 1024) {
+      throw new Error("Trip photo must be 2 MB or smaller");
+    }
+    photo = input.photo;
+  }
+  return { name, destination: String(input.destination || "").trim().slice(0, 120), startDate: input.startDate, endDate: input.endDate, budget, notes: String(input.notes || "").trim().slice(0, 500), photo };
 }
 
 async function collections() {
@@ -274,10 +285,14 @@ function occurrenceDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function nextOccurrence(date, frequency) {
+function nextOccurrence(date, frequency, paymentDay = date.getDate()) {
   const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   if (frequency === "weekly") next.setDate(next.getDate() + 7);
-  else next.setMonth(next.getMonth() + 1);
+  else {
+    const nextMonth = next.getMonth() + 1;
+    const lastDay = new Date(next.getFullYear(), nextMonth + 1, 0).getDate();
+    next.setFullYear(next.getFullYear(), nextMonth, Math.min(paymentDay, lastDay));
+  }
   return next;
 }
 
@@ -286,7 +301,9 @@ function cleanRecurring(input) {
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
   if (!dateIsValid(input.startDate)) throw new Error("A valid start date is required");
   if (!['weekly', 'monthly'].includes(input.frequency)) throw new Error("Frequency must be weekly or monthly");
-  return { name: String(input.name || input.description || "Recurring expense").trim().slice(0, 100), amount: Math.round(amount * 100) / 100, category: String(input.category || ""), description: String(input.description || "").trim().slice(0, 240), paymentMethod: PAYMENT_METHODS.includes(input.paymentMethod) ? input.paymentMethod : "Other", frequency: input.frequency, startDate: input.startDate, endDate: input.endDate && dateIsValid(input.endDate) ? input.endDate : null, nextRunDate: input.startDate, active: input.active !== false };
+  const paymentDay = input.paymentDay == null || input.paymentDay === "" ? Number(input.startDate.slice(8, 10)) : Number(input.paymentDay);
+  if (!Number.isInteger(paymentDay) || paymentDay < 1 || paymentDay > 31) throw new Error("Payment day must be between 1 and 31");
+  return { name: String(input.name || input.description || "Recurring expense").trim().slice(0, 100), amount: Math.round(amount * 100) / 100, category: String(input.category || ""), description: String(input.description || "").trim().slice(0, 240), paymentMethod: PAYMENT_METHODS.includes(input.paymentMethod) ? input.paymentMethod : "Other", frequency: input.frequency, paymentDay, startDate: input.startDate, endDate: input.endDate && dateIsValid(input.endDate) ? input.endDate : null, nextRunDate: input.startDate, active: input.active !== false };
 }
 
 export async function listRecurring(userId) {
@@ -332,7 +349,7 @@ export async function generateRecurringExpenses(userId, today = new Date()) {
       const expense = { amount: rule.amount, date: runDate, category: rule.category, description: rule.description || rule.name, paymentMethod: rule.paymentMethod, tripId: null, recurringExpenseId: rule._id, userId: userObjectId, createdAt: new Date(), updatedAt: new Date() };
       const result = await expenses.updateOne({ userId: userObjectId, recurringExpenseId: rule._id, date: runDate }, { $setOnInsert: expense }, { upsert: true });
       if (result.upsertedCount) created += 1;
-      runDate = occurrenceDate(nextOccurrence(new Date(`${runDate}T00:00:00`), rule.frequency));
+      runDate = occurrenceDate(nextOccurrence(new Date(`${runDate}T00:00:00`), rule.frequency, rule.paymentDay || Number(rule.startDate?.slice(8, 10)) || 1));
     }
     await recurring.updateOne({ _id: rule._id, userId: userObjectId }, { $set: { nextRunDate: runDate, active: !rule.endDate || runDate <= rule.endDate, updatedAt: new Date() } });
   }

@@ -255,6 +255,19 @@ form textarea {
   margin-bottom: 10px;
 }
 
+.trip-photo {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.trip small {
+  color: var(--muted);
+}
+
 .trip-row {
   display: flex;
   justify-content: space-between;

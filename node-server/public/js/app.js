@@ -284,7 +284,7 @@ function renderTrips() {
           const percent = t.budget
             ? Math.min(100, (t.spent / t.budget) * 100)
             : 0;
-          return `<article class="trip"><div class="trip-row"><div><h3>${t.name}</h3><p>${t.destination || "No destination"} · ${t.startDate} to ${t.endDate}</p></div><button class="delete" data-trip-delete="${t._id}">Delete</button></div>${t.budget ? `<div class="bar"><i style="width:${percent}%"></i></div><div class="trip-foot"><span>${money(t.spent)} spent</span><span>${money(t.budget)} budget</span></div>` : `<div class="trip-foot"><span>${money(t.spent)} spent</span></div>`}</article>`;
+          return `<article class="trip">${t.photo ? `<img class="trip-photo" src="${t.photo}" alt="Trip photo">` : ""}<div class="trip-row"><div><h3>${t.name}</h3><p>${t.destination || "No destination"} · ${t.startDate} to ${t.endDate}</p></div><button class="delete" data-trip-delete="${t._id}">Delete</button></div>${t.budget ? `<div class="bar"><i style="width:${percent}%"></i></div><div class="trip-foot"><span>${money(t.spent)} spent</span><span>${money(t.budget)} budget</span></div>` : `<div class="trip-foot"><span>${money(t.spent)} spent</span></div>`}</article>`;
         })
         .join("")
     : '<div class="empty">Create a trip to keep its costs together.</div>';
@@ -297,7 +297,7 @@ function renderRecurring() {
     ? recurringRules
         .map(
           (rule) =>
-            `<div class="manage-row"><div class="manage-icon" style="background:#edf4e9">↻</div><div><h3>${rule.name} · ${money(rule.amount)}</h3><small>${rule.frequency} · ${rule.category} · next on ${rule.nextRunDate}</small></div><div class="manage-actions"><span class="status">${rule.active ? "Active" : "Complete"}</span><button class="delete" data-recurring-edit="${rule._id}">Edit</button><button class="delete" data-recurring-delete="${rule._id}">Delete</button></div></div>`,
+            `<div class="manage-row"><div class="manage-icon" style="background:#edf4e9">↻</div><div><h3>${rule.name} · ${money(rule.amount)}</h3><small>${rule.frequency}${rule.frequency === "monthly" ? ` · paid on the ${rule.paymentDay || Number(rule.startDate?.slice(8, 10)) || 1}${[1, 21, 31].includes(rule.paymentDay || Number(rule.startDate?.slice(8, 10))) ? "st" : [2, 22].includes(rule.paymentDay || Number(rule.startDate?.slice(8, 10))) ? "nd" : [3, 23].includes(rule.paymentDay || Number(rule.startDate?.slice(8, 10))) ? "rd" : "th"}"` : ""} · ${rule.category} · next on ${rule.nextRunDate}</small></div><div class="manage-actions"><span class="status">${rule.active ? "Active" : "Complete"}</span><button class="delete" data-recurring-edit="${rule._id}">Edit</button><button class="delete" data-recurring-delete="${rule._id}">Delete</button></div></div>`,
         )
         .join("")
     : '<div class="empty">Add rent, bills, subscriptions, salary, or EMIs here.</div>';
@@ -336,8 +336,10 @@ function openExpense(expense) {
   $("expenseId").value = expense ? expense._id : "";
   $("amount").value = expense?.amount || "";
   $("date").value = expense?.date || localDate();
-  $("category").value = expense?.category || meta.categories[0];
-  $("paymentMethod").value = expense?.paymentMethod || meta.paymentMethods[0];
+  $("category").value =
+    expense?.category || meta.categories.find((category) => category.toLowerCase() === "food") || meta.categories[0];
+  $("paymentMethod").value =
+    expense?.paymentMethod || meta.paymentMethods.find((method) => method.toLowerCase() === "upi") || meta.paymentMethods[0];
   $("tripId").value = expense?.tripId || "";
   $("description").value = expense?.description || "";
   $("expenseModal").classList.add("open");
@@ -367,6 +369,19 @@ $("expenseForm").onsubmit = async (e) => {
 $("tripForm").onsubmit = async (e) => {
   e.preventDefault();
   try {
+    const photoFile = $("tripPhoto").files[0];
+    let photo = "";
+    if (photoFile) {
+      if (photoFile.size > 2 * 1024 * 1024) {
+        throw new Error("Trip photo must be 2 MB or smaller");
+      }
+      photo = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Unable to read the trip photo"));
+        reader.readAsDataURL(photoFile);
+      });
+    }
     await api("/trips", {
       method: "POST",
       body: JSON.stringify({
@@ -376,6 +391,7 @@ $("tripForm").onsubmit = async (e) => {
         endDate: $("endDate").value,
         budget: $("budget").value,
         notes: $("tripNotes").value,
+        photo,
       }),
     });
     $("tripModal").classList.remove("open");
@@ -392,6 +408,7 @@ $("recurringForm").onsubmit = async (e) => {
     amount: $("recurringAmount").value,
     category: $("recurringCategory").value,
     frequency: $("recurringFrequency").value,
+    paymentDay: $("recurringPaymentDay").value,
     startDate: $("recurringStart").value,
     endDate: $("recurringEnd").value,
     paymentMethod: $("recurringPayment").value,
@@ -440,6 +457,8 @@ function openRecurring(rule) {
   $("recurringAmount").value = rule?.amount || "";
   $("recurringCategory").value = rule?.category || meta.categories[0];
   $("recurringFrequency").value = rule?.frequency || "monthly";
+  $("recurringPaymentDay").value =
+    rule ? rule.paymentDay || Number(rule.startDate?.slice(8, 10)) || 1 : 1;
   $("recurringStart").value = rule?.startDate || localDate();
   $("recurringEnd").value = rule?.endDate || "";
   $("recurringPayment").value = rule?.paymentMethod || meta.paymentMethods[0];

@@ -94,6 +94,7 @@ async function load() {
     lentRecords = lentData;
     recurringRules = recurringData;
     categoryRecords = categoriesData;
+    renderTrips();
     renderRecurring();
     renderCategories();
     renderMoneyLent();
@@ -277,6 +278,7 @@ async function renderExpenses(items) {
 let recurringRules = [],
   categoryRecords = [],
   lentRecords = [];
+let editingTrip = null;
 function renderTrips() {
   $("tripList").innerHTML = trips.length
     ? trips
@@ -284,7 +286,7 @@ function renderTrips() {
           const percent = t.budget
             ? Math.min(100, (t.spent / t.budget) * 100)
             : 0;
-          return `<article class="trip">${t.photo ? `<img class="trip-photo" src="${t.photo}" alt="Trip photo">` : ""}<div class="trip-row"><div><h3>${t.name}</h3><p>${t.destination || "No destination"} · ${t.startDate} to ${t.endDate}</p></div><button class="delete" data-trip-delete="${t._id}">Delete</button></div>${t.budget ? `<div class="bar"><i style="width:${percent}%"></i></div><div class="trip-foot"><span>${money(t.spent)} spent</span><span>${money(t.budget)} budget</span></div>` : `<div class="trip-foot"><span>${money(t.spent)} spent</span></div>`}</article>`;
+          return `<article class="trip">${t.photo ? `<img class="trip-photo" src="${t.photo}" alt="Trip photo">` : ""}<div class="trip-row"><div><h3>${t.name}</h3><p>${t.destination || "No destination"} · ${t.startDate} to ${t.endDate}</p></div><div><button class="delete" data-trip-edit="${t._id}">Edit</button><button class="delete" data-trip-delete="${t._id}">Delete</button></div></div>${t.budget ? `<div class="bar"><i style="width:${percent}%"></i></div><div class="trip-foot"><span>${money(t.spent)} spent</span><span>${money(t.budget)} budget</span></div>` : `<div class="trip-foot"><span>${money(t.spent)} spent</span></div>`}</article>`;
         })
         .join("")
     : '<div class="empty">Create a trip to keep its costs together.</div>';
@@ -370,7 +372,7 @@ $("tripForm").onsubmit = async (e) => {
   e.preventDefault();
   try {
     const photoFile = $("tripPhoto").files[0];
-    let photo = "";
+    let photo = editingTrip?.photo || "";
     if (photoFile) {
       if (photoFile.size > 2 * 1024 * 1024) {
         throw new Error("Trip photo must be 2 MB or smaller");
@@ -382,8 +384,9 @@ $("tripForm").onsubmit = async (e) => {
         reader.readAsDataURL(photoFile);
       });
     }
-    await api("/trips", {
-      method: "POST",
+    const id = editingTrip?._id;
+    await api(id ? `/trips/${id}` : "/trips", {
+      method: id ? "PUT" : "POST",
       body: JSON.stringify({
         name: $("tripName").value,
         destination: $("destination").value,
@@ -396,6 +399,7 @@ $("tripForm").onsubmit = async (e) => {
     });
     $("tripModal").classList.remove("open");
     e.target.reset();
+    editingTrip = null;
     load();
   } catch (error) {
     $("tripNotice").textContent = error.message;
@@ -508,6 +512,11 @@ function openLent(record) {
 }
 $("addButton").onclick = () => openExpense();
 $("tripButton").onclick = () => {
+  editingTrip = null;
+  $("tripModal").querySelector("h2").textContent = "Create trip";
+  $("tripForm").reset();
+  $("tripPhoto").value = "";
+  $("tripName").value = "";
   $("startDate").value = localDate();
   $("endDate").value = localDate();
   $("tripModal").classList.add("open");
@@ -531,6 +540,7 @@ document
 document.addEventListener("click", async (e) => {
   const edit = e.target.dataset.edit,
     del = e.target.dataset.delete,
+    tripEdit = e.target.dataset.tripEdit,
     tripDel = e.target.dataset.tripDelete;
   if (edit) {
     const items = await api(`/expenses?month=${month}`);
@@ -539,6 +549,21 @@ document.addEventListener("click", async (e) => {
   if (del && confirm("Delete this expense?")) {
     await api(`/expenses/${del}`, { method: "DELETE" });
     load();
+  }
+  if (tripEdit) {
+    const trip = trips.find((item) => item._id === tripEdit);
+    if (trip) {
+      editingTrip = trip;
+      $("tripModal").querySelector("h2").textContent = "Edit trip";
+      $("tripName").value = trip.name;
+      $("destination").value = trip.destination || "";
+      $("startDate").value = trip.startDate;
+      $("endDate").value = trip.endDate;
+      $("budget").value = trip.budget ?? "";
+      $("tripNotes").value = trip.notes || "";
+      $("tripPhoto").value = "";
+      $("tripModal").classList.add("open");
+    }
   }
   if (tripDel && confirm("Delete this trip? Its expenses will be kept.")) {
     await api(`/trips/${tripDel}`, { method: "DELETE" });

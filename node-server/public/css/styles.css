@@ -70,10 +70,49 @@ button {
   padding: 12px 18px;
   border-radius: 10px;
   font-weight: 700;
+  transition: background-color 160ms ease, opacity 160ms ease;
 }
 
 .primary:hover {
   background: #0d3c30;
+}
+
+.primary:disabled {
+  cursor: wait;
+}
+
+.primary.is-submitting,
+.primary.is-submitting:hover {
+  background: #64766e;
+}
+
+.primary.is-submitting::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border: 2px solid #ffffff70;
+  border-top-color: white;
+  border-radius: 50%;
+  animation: submit-spin 700ms linear infinite;
+}
+
+.primary.is-success,
+.primary.is-success:hover {
+  background: #2f7a52;
+}
+
+.primary.is-error,
+.primary.is-error:hover {
+  background: #b9473a;
+}
+
+@keyframes submit-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .hero {
@@ -379,6 +418,10 @@ form button {
   min-height: 18px;
   font-size: 13px;
   margin-top: 10px;
+}
+
+.notice[data-state="error"] {
+  color: #b9473a;
 }
 
 .delete {

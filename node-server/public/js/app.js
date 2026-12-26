@@ -333,6 +333,61 @@ function renderMoneyLent() {
         .join("")
     : '<div class="empty">Track money you have helped friends with here.</div>';
 }
+async function submitWithFeedback(
+  event,
+  { pending, success, noticeId, action, onSuccess },
+) {
+  event.preventDefault();
+  const form = event.currentTarget,
+    button = form.querySelector('button[type="submit"]'),
+    notice = $(noticeId),
+    idleLabel = button.classList.contains("is-error")
+      ? button.dataset.idleLabel
+      : button.textContent;
+  button.dataset.idleLabel = idleLabel;
+  button.disabled = true;
+  form.setAttribute("aria-busy", "true");
+  notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
+  button.classList.remove("is-success", "is-error");
+  button.classList.add("is-submitting");
+  button.textContent = pending;
+  notice.textContent = "";
+  notice.dataset.state = "";
+  if (!form.dataset.feedbackBound) {
+    const resetError = () => {
+      if (!button.classList.contains("is-error")) return;
+      button.classList.remove("is-error");
+      button.textContent = button.dataset.idleLabel;
+      notice.textContent = "";
+      notice.dataset.state = "";
+    };
+    form.addEventListener("input", resetError);
+    form.addEventListener("change", resetError);
+    form.dataset.feedbackBound = "true";
+  }
+  try {
+    await action();
+    button.classList.remove("is-submitting");
+    button.classList.add("is-success");
+    button.textContent = success;
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    await onSuccess?.();
+  } catch (error) {
+    button.classList.remove("is-submitting", "is-success");
+    button.classList.add("is-error");
+    button.disabled = false;
+    form.setAttribute("aria-busy", "false");
+    button.textContent = "Failed - try again";
+    notice.textContent = error.message;
+    notice.dataset.state = "error";
+    return;
+  }
+  button.disabled = false;
+  form.setAttribute("aria-busy", "false");
+  button.classList.remove("is-success");
+  button.textContent = button.dataset.idleLabel;
+}
 function openExpense(expense) {
   $("expenseTitle").textContent = expense ? "Edit expense" : "Add expense";
   $("expenseId").value = expense ? expense._id : "";
@@ -347,7 +402,6 @@ function openExpense(expense) {
   $("expenseModal").classList.add("open");
 }
 $("expenseForm").onsubmit = async (e) => {
-  e.preventDefault();
   const body = {
     amount: $("amount").value,
     date: $("date").value,
@@ -356,57 +410,65 @@ $("expenseForm").onsubmit = async (e) => {
     tripId: $("tripId").value,
     description: $("description").value,
   };
-  try {
-    const id = $("expenseId").value;
-    await api(id ? `/expenses/${id}` : "/expenses", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    });
-    $("expenseModal").classList.remove("open");
-    load();
-  } catch (error) {
-    $("expenseNotice").textContent = error.message;
-  }
+  const id = $("expenseId").value;
+  await submitWithFeedback(e, {
+    pending: id ? "Updating..." : "Saving...",
+    success: id ? "Updated!" : "Saved!",
+    noticeId: "expenseNotice",
+    action: async () => {
+      await api(id ? `/expenses/${id}` : "/expenses", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: () => {
+      $("expenseModal").classList.remove("open");
+      load();
+    },
+  });
 };
 $("tripForm").onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    const photoFile = $("tripPhoto").files[0];
-    let photo = editingTrip?.photo || "";
-    if (photoFile) {
-      if (photoFile.size > 2 * 1024 * 1024) {
-        throw new Error("Trip photo must be 2 MB or smaller");
+  const id = editingTrip?._id;
+  await submitWithFeedback(e, {
+    pending: id ? "Updating..." : "Creating...",
+    success: id ? "Updated!" : "Created!",
+    noticeId: "tripNotice",
+    action: async () => {
+      const photoFile = $("tripPhoto").files[0];
+      let photo = editingTrip?.photo || "";
+      if (photoFile) {
+        if (photoFile.size > 2 * 1024 * 1024) {
+          throw new Error("Trip photo must be 2 MB or smaller");
+        }
+        photo = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error("Unable to read the trip photo"));
+          reader.readAsDataURL(photoFile);
+        });
       }
-      photo = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error("Unable to read the trip photo"));
-        reader.readAsDataURL(photoFile);
+      await api(id ? `/trips/${id}` : "/trips", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify({
+          name: $("tripName").value,
+          destination: $("destination").value,
+          startDate: $("startDate").value,
+          endDate: $("endDate").value,
+          budget: $("budget").value,
+          notes: $("tripNotes").value,
+          photo,
+        }),
       });
-    }
-    const id = editingTrip?._id;
-    await api(id ? `/trips/${id}` : "/trips", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify({
-        name: $("tripName").value,
-        destination: $("destination").value,
-        startDate: $("startDate").value,
-        endDate: $("endDate").value,
-        budget: $("budget").value,
-        notes: $("tripNotes").value,
-        photo,
-      }),
-    });
-    $("tripModal").classList.remove("open");
-    e.target.reset();
-    editingTrip = null;
-    load();
-  } catch (error) {
-    $("tripNotice").textContent = error.message;
-  }
+    },
+    onSuccess: () => {
+      $("tripModal").classList.remove("open");
+      e.target.reset();
+      editingTrip = null;
+      load();
+    },
+  });
 };
 $("recurringForm").onsubmit = async (e) => {
-  e.preventDefault();
   const body = {
     name: $("recurringName").value,
     amount: $("recurringAmount").value,
@@ -418,39 +480,48 @@ $("recurringForm").onsubmit = async (e) => {
     paymentMethod: $("recurringPayment").value,
     description: $("recurringDescription").value,
   };
-  try {
-    const id = $("recurringId").value;
-    await api(id ? `/recurring/${id}` : "/recurring", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    });
-    $("recurringModal").classList.remove("open");
-    e.target.reset();
-    load();
-  } catch (error) {
-    $("recurringNotice").textContent = error.message;
-  }
+  const id = $("recurringId").value;
+  await submitWithFeedback(e, {
+    pending: id ? "Updating..." : "Saving...",
+    success: id ? "Updated!" : "Saved!",
+    noticeId: "recurringNotice",
+    action: async () => {
+      await api(id ? `/recurring/${id}` : "/recurring", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: () => {
+      $("recurringModal").classList.remove("open");
+      e.target.reset();
+      load();
+    },
+  });
 };
 $("categoryForm").onsubmit = async (e) => {
-  e.preventDefault();
   const body = {
     name: $("categoryName").value,
     icon: $("categoryIcon").value,
     color: $("categoryColor").value,
     hidden: $("categoryHidden").checked,
   };
-  try {
-    const id = $("categoryId").value;
-    await api(id ? `/categories/${id}` : "/categories", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    });
-    $("categoryModal").classList.remove("open");
-    e.target.reset();
-    load();
-  } catch (error) {
-    $("categoryNotice").textContent = error.message;
-  }
+  const id = $("categoryId").value;
+  await submitWithFeedback(e, {
+    pending: id ? "Updating..." : "Saving...",
+    success: id ? "Updated!" : "Saved!",
+    noticeId: "categoryNotice",
+    action: async () => {
+      await api(id ? `/categories/${id}` : "/categories", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: () => {
+      $("categoryModal").classList.remove("open");
+      e.target.reset();
+      load();
+    },
+  });
 };
 function openRecurring(rule) {
   $("recurringTitle").textContent = rule
@@ -479,7 +550,6 @@ function openCategory(category) {
   $("categoryModal").classList.add("open");
 }
 $("lentForm").onsubmit = async (e) => {
-  e.preventDefault();
   const id = $("lentId").value,
     current = lentRecords.find((record) => record._id === id);
   const body = {
@@ -489,17 +559,22 @@ $("lentForm").onsubmit = async (e) => {
     note: $("lentNote").value,
     status: current?.status || "pending",
   };
-  try {
-    await api(id ? `/money-lent/${id}` : "/money-lent", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    });
-    $("lentModal").classList.remove("open");
-    e.target.reset();
-    load();
-  } catch (error) {
-    $("lentNotice").textContent = error.message;
-  }
+  await submitWithFeedback(e, {
+    pending: id ? "Updating..." : "Saving...",
+    success: id ? "Updated!" : "Saved!",
+    noticeId: "lentNotice",
+    action: async () => {
+      await api(id ? `/money-lent/${id}` : "/money-lent", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: () => {
+      $("lentModal").classList.remove("open");
+      e.target.reset();
+      load();
+    },
+  });
 };
 function openLent(record) {
   $("lentTitle").textContent = record ? "Edit lending" : "Record money lent";
@@ -594,26 +669,32 @@ document.querySelectorAll(".auth-tab").forEach(
         authMode === "register" ? "new-password" : "current-password";
       $("authSubmit").textContent =
         authMode === "register" ? "Create account" : "Log in";
+      $("authSubmit").dataset.idleLabel = $("authSubmit").textContent;
+      $("authSubmit").classList.remove("is-error");
       $("authNotice").textContent = "";
     }),
 );
 $("authForm").onsubmit = async (event) => {
-  event.preventDefault();
-  try {
-    const path = authMode === "register" ? "/auth/register" : "/auth/login";
-    const data = await api(path, {
-      method: "POST",
-      body: JSON.stringify({
-        name: $("authName").value,
-        email: $("authEmail").value,
-        password: $("authPassword").value,
-      }),
-    });
-    await loadMeta();
-    showApp(data.user);
-  } catch (error) {
-    $("authNotice").textContent = error.message;
-  }
+  let user;
+  await submitWithFeedback(event, {
+    pending: authMode === "register" ? "Creating account..." : "Signing in...",
+    success: authMode === "register" ? "Account created!" : "Signed in!",
+    noticeId: "authNotice",
+    action: async () => {
+      const path = authMode === "register" ? "/auth/register" : "/auth/login";
+      const data = await api(path, {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("authName").value,
+          email: $("authEmail").value,
+          password: $("authPassword").value,
+        }),
+      });
+      await loadMeta();
+      user = data.user;
+    },
+    onSuccess: () => showApp(user),
+  });
 };
 $("logoutButton").onclick = async () => {
   await fetch("/api/auth/logout", {
